@@ -31,11 +31,10 @@ flowchart LR
 - [x] Invite app users to the Databricks workspace with **Consumer access only**
 - [x] Enable `databricks_auth` extension and create `planora_app_user` (`NOLOGIN NOBYPASSRLS`)
 - [x] Map Databricks users as OAuth Postgres roles (`databricks_create_role(..., 'USER')`) and grant `planora_app_user`
-- [ ] Step 3: Create RLS helper functions (`current_app_user_id`, `is_admin_or_manager`, `has_project_access`)
-- [ ] Step 4: Enable RLS and create table policies
-- [ ] Step 5: Verify RLS using `SET ROLE`
-- [ ] Step 6: Register Databricks OAuth App (SSO + `postgres` scope)
-- [ ] Step 7: Build NestJS backend (SSO login, OBO credential exchange, Lakebase pool, REST APIs)
+- [x] Create centralized RLS helper functions (`db/migrations/003_rls_functions.sql`)
+- [x] Enable RLS, apply multi-manager table policies, and verify with `SET ROLE` (`db/migrations/004_rls_policies.sql`)
+- [ ] Step 6: Register Databricks OAuth App (SSO + `postgres` / `sql` / `offline_access` scopes)
+- [ ] Step 7: Build NestJS backend (SSO login, auto-provisioning on first login, OBO credential exchange, REST APIs)
 
 ---
 
@@ -136,18 +135,42 @@ ORDER BY r.rolname;
 - **Per-User OBO (`'USER'`):** `current_user` evaluates to the **individual user's email** (`member1@company.com`). Required for Planora because projects, tasks, notifications, messages, and time logs are user-specific — and compatible with both direct Postgres connections and Lakebase Data API.
 - **Group OBO (`'GROUP'`):** `current_user` evaluates to the **group name**, not the individual email. Useful only when every member of a group shares identical row visibility.
 
-### Automating New Users Later
-Once the NestJS backend is built, admins will **not** need to run SQL manually for each new user. The backend's onboarding/Add Member endpoint will use a Service Principal to automatically:
-1. Insert the user into `planora.users`.
-2. Call `databricks_create_role('<email>', 'USER')` (or Lakebase Roles REST API `/api/2.0/postgres/projects/{project_id}/branches/{branch_id}/roles`).
-3. Run `GRANT planora_app_user TO "<email>";`.
+### Multi-Manager RBAC + RLS Access Matrix
+
+Policies combine **workspace role** (`planora.roles`) and **user identity** (`current_app_user_id()`):
+
+| Role | `can_view_all` | Projects Visible | Create Project | Manage Members & Tasks |
+|---|---|---|---|---|
+| **Admin** | `true` | All projects across all managers | Yes | Yes (every project) |
+| **Manager** | `false` | Only owned or joined projects | Yes (as `owner_id`) | Yes — only on their own projects |
+| **Member** | `false` | Only assigned projects & tasks (can span **multiple managers** via `project_members`) | No | Update status on their **own assigned tasks** (`projects.progress` auto-updates via trigger!) |
+
+> **Why `USING` vs `WITH CHECK`:**  
+> `USING` filters existing rows a user can read, update, or delete. `WITH CHECK` validates new or modified rows before Postgres lets them be saved.
+
+### Task & Project Progress Behavior
+- A **member** can update their own assigned task (`tasks_update` checks `assignee_id = planora.current_app_user_id()`).
+- A **member** cannot directly `UPDATE planora.projects` (prevents renaming, deleting, or faking `progress = 100%`).
+- Instead, the `SECURITY DEFINER` trigger `trg_tasks_recalc_progress` automatically recalculates `projects.progress` whenever any task is inserted, updated, or deleted.
+- Column-level restrictions (e.g., allowing members to change only `status` and not `title` or `due_date`) will be enforced in NestJS API DTOs.
+
+### Onboarding a New User (3 Steps — No RLS Changes Needed!)
+RLS policies are written **once** against `planora_app_user`. When a new user joins:
+1. Add them to the Databricks workspace with **Consumer access = ON** *(SQL, Workspace, Admin = OFF)*.
+2. Register their Lakebase OAuth role and attach the shared badge:
+   ```sql
+   SELECT databricks_create_role('new.user@company.com', 'USER');
+   GRANT planora_app_user TO "new.user@company.com";
+   ```
+3. Insert their profile row into `planora.users` (with default role `'member'`).
+
+> **SSO vs Service Principal:**  
+> Users **never** log in with the Service Principal — their **OBO token** comes directly from their own **Databricks SSO login**. Once NestJS is built, the backend will use its own Service Principal silently in the background **only** to automate steps 2 & 3 on a user's first SSO login.
 
 ---
 
 ## Remaining Next Steps
 
-1. **Create RLS helper functions:** `planora.current_app_user_id()`, `planora.is_admin_or_manager()`, and `planora.has_project_access(UUID)`.
-2. **Enable RLS & policies** (`ENABLE ROW LEVEL SECURITY`, not `FORCE`) on `projects`, `project_members`, `tasks`, `reminders`, `notifications`, `messages`, and `time_logs`.
-3. **Verify RLS** with `SET ROLE "member1@company.com";` vs admin.
-4. **Register Databricks OAuth App** with `postgres` (and `sql`) scopes for SSO + OBO.
-5. **Scaffold NestJS backend** for SSO login, OBO token exchange via `POST /api/2.0/postgres/credentials`, and Lakebase queries.
+1. **Apply the updated progress trigger** (if not yet run) from the bottom of [`db/migrations/004_rls_policies.sql`](../db/migrations/004_rls_policies.sql).
+2. **Register Databricks OAuth App** in Account Console → Settings → App connections (`postgres`, `sql`, and `offline_access` scopes; redirect URL `http://localhost:3000/auth/callback`).
+3. **Scaffold NestJS backend** for SSO login, first-login auto-provisioning, OBO token exchange via `POST /api/2.0/postgres/credentials`, and Lakebase REST APIs.

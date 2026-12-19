@@ -67,4 +67,5 @@ npm run build
 ## Current Phase Status
 
 - **Phase 1 (Complete):** Frontend shell, reusable component library, Redux Toolkit state, and interactive Project Management Dashboard using mock data.
-- **Database Prep (In Progress):** Lakebase schema (10 tables), workspace user entitlements, `planora_app_user` role, and per-user OAuth role mappings are complete. Next: RLS policies, Databricks OAuth app registration, and NestJS backend.
+- **Database & RLS Prep (Complete):** Normalized Lakebase schema (10 tables), workspace user entitlements (Consumer access only), `planora_app_user` role, per-user OAuth mappings, multi-manager RLS (`db/migrations/001`–`004`), and automatic `projects.progress` trigger.
+- **Next:** Register Databricks OAuth App connection, then build the NestJS backend (SSO + OBO + auto-provisioning + REST APIs).

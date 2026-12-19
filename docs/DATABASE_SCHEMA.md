@@ -137,18 +137,18 @@ erDiagram
 
 ## Tables Overview
 
-| # | Table | Purpose | RLS Scope (Planned) |
+| # | Table | Purpose | RLS Scope |
 |---|---|---|---|
-| 1 | `planora.roles` | Normalized RBAC access roles (`admin`, `manager`, `member`) with `can_view_all` flag | Read-only for app users |
+| 1 | `planora.roles` | Normalized RBAC access roles (`admin`, `manager`, `member`) with `can_view_all` flag (`true` for `admin` only) | Read-only for app users |
 | 2 | `planora.job_titles` | Lookup table for standardized employee job titles | Read-only for app users |
 | 3 | `planora.users` | Application user profiles mapped 1:1 to Databricks SSO emails | Active workspace users |
-| 4 | `planora.projects` | Project portfolio records (status, priority, owner, progress, due date) | Admins/managers see all; members see owned or joined projects |
-| 5 | `planora.project_members` | Junction table granting project membership (`owner`, `editor`, `contributor`, `viewer`) | Visible only for accessible projects |
-| 6 | `planora.tasks` | Deliverable tasks linked to a project and assignee | Visible for accessible projects or assigned user |
-| 7 | `planora.reminders` | Upcoming meetings, deadlines, and review checkpoints | Accessible projects or creator |
+| 4 | `planora.projects` | Project portfolio records (status, priority, owner, progress, due date) | **Admin:** all; **Manager:** owned/joined (can create new); **Member:** assigned only |
+| 5 | `planora.project_members` | Junction table granting project membership (`owner`, `editor`, `contributor`, `viewer`) — supports members working across **multiple managers** | Read for accessible projects; write for admin / project owner / editor |
+| 6 | `planora.tasks` | Deliverable tasks linked to a project and assignee | Read for project access or assignee; insert/delete for managers/owners/admins; update also allowed for assigned member |
+| 7 | `planora.reminders` | Upcoming meetings, deadlines, and review checkpoints | Read for accessible projects, global, or creator; write for creator / project manager / admin |
 | 8 | `planora.notifications` | Per-user alert feed (project, task, and meeting updates) | Private to `user_id` |
-| 9 | `planora.messages` | Direct/project messages between team members | Private to sender and recipient |
-| 10 | `planora.time_logs` | Focus/time-tracker entries powering the Time Tracker widget | Private to user (admins/managers can view all) |
+| 9 | `planora.messages` | Direct/project messages between team members | Private to sender and recipient (`INSERT` enforced as `sender_id = current_user`) |
+| 10 | `planora.time_logs` | Focus/time-tracker entries powering the Time Tracker widget | Write own logs; read own logs, project logs (manager), or all (admin) |
 
 ---
 
@@ -158,9 +158,11 @@ erDiagram
    Access roles (`role_id`) are separated from display titles (`job_title_id`) so RBAC/RLS rules can evolve cleanly (e.g., adding new roles or future `permissions` + `role_permissions` tables) without altering `planora.users`.
 2. **No UI styling columns in the database:**  
    Properties like `initials`, `avatar_bg`, and `avatar_text` are intentionally excluded from `planora.users`. The database stores only an optional `avatar_url`; initials and deterministic avatar colors are computed in the React UI.
-3. **`project_members` drives per-project RLS:**  
-   Using a dedicated many-to-many table allows clean, auditable access control for every project without embedding arrays or CSV lists in `projects`.
-4. **Analytics derived dynamically:**  
+3. **Multi-manager access via `project_members`:**  
+   `project_members` uses `(project_id, user_id)` as a composite primary key. Managers only see and manage projects they own (or hold `owner`/`editor` membership on), while a single member can be assigned to projects owned by **multiple different managers**.
+4. **Automatic `projects.progress` calculation:**  
+   A `SECURITY DEFINER` trigger (`trg_tasks_recalc_progress` → `planora.recalc_project_progress()`) automatically recalculates `projects.progress` whenever any task is inserted, updated, or deleted — so members can update their own assigned tasks without needing direct `UPDATE` rights on `planora.projects`.
+5. **Analytics derived dynamically:**  
    Weekly/monthly activity charts (`Project Analytics`) and completion gauges (`Project Progress`) are computed directly from `tasks` (`created_at`, `completed_at`, `status`) and `time_logs` rather than duplicating static summary rows.
 
 ---
@@ -307,7 +309,7 @@ CREATE INDEX IF NOT EXISTS idx_time_logs_user     ON planora.time_logs(user_id, 
 ```sql
 INSERT INTO planora.roles (code, name, description, can_view_all) VALUES
   ('admin',   'Admin',   'Full access to all projects, users, and settings', TRUE),
-  ('manager', 'Manager', 'View and manage all workspace projects and tasks', TRUE),
+  ('manager', 'Manager', 'Create projects and manage owned or assigned projects and team members', FALSE),
   ('member',  'Member',  'Access only owned or assigned projects and tasks', FALSE)
 ON CONFLICT (code) DO NOTHING;
 
