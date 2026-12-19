@@ -1,0 +1,152 @@
+@layer theme, base, mui, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+
+:root {
+  --brand-forest: #135036;
+  --brand-forest-dark: #0e3b27;
+  --brand-emerald: #1c7c50;
+  --brand-emerald-light: #2a9562;
+  --brand-mint: #56b685;
+  --brand-mint-soft: #e6f5ee;
+
+  --surface-canvas: #f2f4f3;
+  --surface-panel: #f7f8f7;
+  --surface-card: #ffffff;
+  --surface-subtle: #f4f6f5;
+
+  --border-subtle: #e9ecea;
+  --border-strong: #d5dcd8;
+
+  --text-primary: #141c18;
+  --text-secondary: #68756e;
+  --text-muted: #8b9690;
+
+  --shadow-card: 0 1px 2px rgba(17, 28, 24, 0.03), 0 4px 16px rgba(17, 28, 24, 0.025);
+  --shadow-card-hover: 0 6px 24px rgba(19, 80, 54, 0.08);
+  --shadow-hero: 0 12px 30px rgba(19, 80, 54, 0.24);
+}
+
+@layer base {
+  *,
+  ::after,
+  ::before,
+  ::backdrop {
+    box-sizing: border-box;
+  }
+
+  :where(html, body, #root) {
+    min-height: 100%;
+  }
+
+  :where(body) {
+    margin: 0;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background-color: var(--surface-canvas);
+    color: var(--text-primary);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  :where(h1, h2, h3, h4, h5, h6, p) {
+    margin: 0;
+  }
+
+  :where(a) {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  :where(button:not(.MuiButtonBase-root)) {
+    font: inherit;
+    letter-spacing: inherit;
+    color: inherit;
+    background-color: transparent;
+    border: 0 solid;
+    padding: 0;
+    cursor: pointer;
+  }
+
+  :where(input:not(.MuiInputBase-input):not(.MuiSelect-nativeInput)) {
+    font: inherit;
+    color: inherit;
+    border: 0 solid;
+  }
+}
+
+.deskflow-card {
+  background-color: var(--surface-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 22px;
+  box-shadow: var(--shadow-card);
+  transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease;
+}
+
+.deskflow-card-interactive:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-card-hover);
+  border-color: var(--border-strong);
+}
+
+.deskflow-hero-card {
+  background: radial-gradient(circle at 85% 15%, rgba(62, 169, 114, 0.36) 0%, transparent 48%),
+    linear-gradient(145deg, #1b6d48 0%, #135036 52%, #0c3322 100%);
+  border-radius: 22px;
+  box-shadow: var(--shadow-hero);
+  transition: transform 180ms ease, box-shadow 180ms ease;
+}
+
+.deskflow-hero-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 16px 34px rgba(19, 80, 54, 0.32);
+}
+
+.deskflow-wave-panel {
+  position: relative;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse 90% 70% at 15% 105%, rgba(28, 124, 80, 0.55) 0%, transparent 62%),
+    radial-gradient(ellipse 75% 60% at 88% 12%, rgba(42, 149, 98, 0.38) 0%, transparent 58%),
+    radial-gradient(ellipse 110% 45% at 50% 55%, rgba(16, 72, 48, 0.65) 0%, transparent 70%),
+    linear-gradient(160deg, #061710 0%, #0a291c 48%, #04120c 100%);
+}
+
+.deskflow-wave-panel::before {
+  content: '';
+  position: absolute;
+  inset: -40%;
+  background:
+    repeating-radial-gradient(
+      ellipse at 72% 38%,
+      transparent 0px,
+      transparent 11px,
+      rgba(66, 179, 120, 0.14) 12px,
+      transparent 14px
+    );
+  transform: rotate(-18deg);
+  pointer-events: none;
+}
+
+.deskflow-wave-panel > * {
+  position: relative;
+  z-index: 1;
+}
+
+/* Subtle custom scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #cdd5d0;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #aeb9b3;
+}
