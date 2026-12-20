@@ -1,7 +1,13 @@
-import { useState, type MouseEvent } from 'react';
+import { useEffect, useState, type MouseEvent } from 'react';
 import { Avatar, Badge, Divider, Menu, MenuItem, Popover } from '@mui/material';
-import { Bell, CheckCheck, Mail, Menu as MenuIcon, Settings, LogOut } from 'lucide-react';
+import { Bell, CheckCheck, KeyRound, Mail, Menu as MenuIcon, Settings, LogOut } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import {
+  fetchAuthMode,
+  fetchDbHealth,
+  type AuthMode,
+  type DbHealthResponse,
+} from '../../api/client';
 import { useAppDispatch, useAppSelector } from '../../store/hooks';
 import {
   markAllMessagesRead,
@@ -11,6 +17,7 @@ import {
   setMobileDrawerOpen,
   setSearchQuery,
 } from '../../store/uiSlice';
+import { DevAuthModal } from './DevAuthModal';
 import { SearchBar } from './SearchBar';
 
 export function Header() {
@@ -23,6 +30,34 @@ export function Header() {
   const [notifAnchor, setNotifAnchor] = useState<HTMLElement | null>(null);
   const [msgAnchor, setMsgAnchor] = useState<HTMLElement | null>(null);
   const [profileAnchor, setProfileAnchor] = useState<HTMLElement | null>(null);
+  const [authMode, setAuthMode] = useState<AuthMode | null>(null);
+  const [dbHealth, setDbHealth] = useState<DbHealthResponse | null>(null);
+  const [devAuthOpen, setDevAuthOpen] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetchAuthMode()
+      .then((res) => {
+        if (!active) return;
+        setAuthMode(res.mode);
+        return fetchDbHealth();
+      })
+      .then((health) => {
+        if (active && health) setDbHealth(health);
+      })
+      .catch(() => {
+        // Backend may not be running yet; keep UI functional with fallback profile
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const displayEmail = dbHealth?.pgCurrentUser ?? 'm.patel@planora.io';
+  const displayName = dbHealth?.pgCurrentUser
+    ? dbHealth.pgCurrentUser.split('@')[0]
+    : 'Maya Patel';
+  const displayInitials = displayName.slice(0, 2).toUpperCase();
 
   const unreadNotifications = notifications.filter((n) => !n.read).length;
   const unreadMessages = messages.filter((m) => m.unread).length;
@@ -62,8 +97,22 @@ export function Header() {
         />
       </div>
 
-      {/* Right: messages, notifications, user profile */}
+      {/* Right: dev auth switcher (local-cli only), messages, notifications, user profile */}
       <div className="flex items-center gap-2 sm:gap-2.5">
+        {authMode === 'local-cli' ? (
+          <button
+            type="button"
+            onClick={() => setDevAuthOpen(true)}
+            className="inline-flex h-10 items-center gap-1.5 rounded-full border border-[#d6e9df] bg-[#f1f8f4] px-3 text-xs font-semibold text-[#135036] transition-colors hover:bg-[#e4f2ea]"
+            title="Switch local Lakebase user with Copy OAuth token"
+          >
+            <KeyRound className="h-3.5 w-3.5" />
+            <span className="hidden md:inline">
+              {dbHealth?.appRole ? `RLS: ${dbHealth.appRole}` : 'Switch User'}
+            </span>
+          </button>
+        ) : null}
+
         <button
           type="button"
           onClick={openMessages}
@@ -103,26 +152,26 @@ export function Header() {
           className="flex items-center gap-2.5 rounded-full py-1 pr-2 pl-1 transition-colors hover:bg-[#f4f6f5]"
           aria-label="Open user menu"
         >
-          <Avatar
-            sx={{
-              width: 38,
-              height: 38,
-              bgcolor: '#f5d9cf',
-              color: '#8f3920',
-              fontSize: '0.85rem',
-              fontWeight: 700,
-              border: '2px solid #ffffff',
-              boxShadow: '0 2px 6px rgba(17,28,24,0.08)',
-            }}
-          >
-            MP
-          </Avatar>
+            <Avatar
+              sx={{
+                width: 38,
+                height: 38,
+                bgcolor: '#f5d9cf',
+                color: '#8f3920',
+                fontSize: '0.85rem',
+                fontWeight: 700,
+                border: '2px solid #ffffff',
+                boxShadow: '0 2px 6px rgba(17,28,24,0.08)',
+              }}
+            >
+              {displayInitials}
+            </Avatar>
           <div className="hidden text-left sm:block">
             <p className="text-[13px] leading-tight font-semibold text-[#141c18]">
-              Maya Patel
+              {displayName}
             </p>
             <p className="text-[11px] leading-tight text-[#7c8781]">
-              m.patel@planora.io
+              {displayEmail}
             </p>
           </div>
         </button>
@@ -243,8 +292,10 @@ export function Header() {
         sx={{ mt: 1 }}
       >
         <div className="px-4 py-2.5">
-          <p className="text-sm font-semibold text-[#141c18]">Maya Patel</p>
-          <p className="text-xs text-[#68756e]">Program Delivery Manager</p>
+          <p className="text-sm font-semibold text-[#141c18]">{displayName}</p>
+          <p className="text-xs text-[#68756e]">
+            {dbHealth?.appRole ? `Role: ${dbHealth.appRole}` : 'Program Delivery Manager'}
+          </p>
         </div>
         <Divider sx={{ my: 0.5 }} />
         <MenuItem
@@ -274,6 +325,13 @@ export function Header() {
           Sign Out
         </MenuItem>
       </Menu>
+
+      <DevAuthModal
+        open={devAuthOpen}
+        onClose={() => setDevAuthOpen(false)}
+        currentHealth={dbHealth}
+        onHealthUpdated={setDbHealth}
+      />
     </header>
   );
 }

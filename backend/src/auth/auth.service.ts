@@ -102,6 +102,28 @@ export class AuthService {
     }
 
     // local-cli mode (Databricks Free Edition / localhost OBO testing)
+    const devLakebaseToken = this.getHeader(req, 'x-dev-lakebase-token');
+    const devLakebaseEmail = this.getHeader(req, 'x-dev-lakebase-email');
+
+    if (devLakebaseToken) {
+      const resolvedEmail =
+        devLakebaseEmail?.toLowerCase() ||
+        this.extractEmailFromJwt(devLakebaseToken);
+
+      if (!resolvedEmail) {
+        throw new UnauthorizedException(
+          'Provide X-Dev-Lakebase-Email alongside X-Dev-Lakebase-Token.',
+        );
+      }
+
+      return {
+        email: resolvedEmail,
+        accessToken: '',
+        directLakebaseToken: devLakebaseToken,
+        mode: 'local-cli',
+      };
+    }
+
     const bearerToken = this.extractBearerToken(req);
     const accessToken = bearerToken ?? (await this.getDatabricksCliToken());
     const identity = await this.resolveIdentityFromToken(accessToken);
@@ -112,6 +134,22 @@ export class AuthService {
       accessToken,
       mode: 'local-cli',
     };
+  }
+
+  private extractEmailFromJwt(token: string): string | undefined {
+    const parts = token.split('.');
+    if (parts.length !== 3) return undefined;
+    try {
+      const payloadJson = Buffer.from(parts[1], 'base64url').toString('utf8');
+      const payload = JSON.parse(payloadJson) as { email?: string; sub?: string };
+      const candidate = payload.email ?? payload.sub;
+      if (candidate && candidate.includes('@')) {
+        return candidate.trim().toLowerCase();
+      }
+      return undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   private async getDatabricksCliToken(): Promise<string> {

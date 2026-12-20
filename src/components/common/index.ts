@@ -1,6 +1,7 @@
 export { ChartCard } from './ChartCard';
 export { DashboardCard } from './DashboardCard';
 export { DataTable, type TableColumn } from './DataTable';
+export { DevAuthModal } from './DevAuthModal';
 export { Dropdown, type DropdownOption } from './Dropdown';
 export { Header } from './Header';
 export { LoadingState } from './LoadingState';

@@ -7,6 +7,8 @@ export interface AuthUserContext {
   displayName?: string;
   /** Short-lived Databricks OAuth/OBO access token (never logged or returned to client). */
   accessToken: string;
+  /** Local-dev only: direct Lakebase OAuth DB token from Lakebase UI ("Copy OAuth token"). */
+  directLakebaseToken?: string;
   /** Which auth mode resolved this identity. */
   mode: AuthMode;
 }

@@ -6,6 +6,22 @@
 --   ONCE instead of rewriting every table policy.
 -- ============================================================================
 
+-- 0. Resolve effective caller identity even inside SECURITY DEFINER functions
+--    (In Postgres, `current_user` inside SECURITY DEFINER becomes the function
+--    owner, whereas `session_user` stays the authenticated OAuth user; checking
+--    `current_setting('role', true)` also preserves `SET ROLE` for testing.)
+CREATE OR REPLACE FUNCTION planora.effective_user_email()
+RETURNS TEXT
+LANGUAGE sql STABLE
+AS $$
+  SELECT lower(
+    COALESCE(
+      NULLIF(current_setting('role', true), 'none'),
+      session_user
+    )
+  );
+$$;
+
 -- 1. Resolve current authenticated Databricks user UUID
 CREATE OR REPLACE FUNCTION planora.current_app_user_id()
 RETURNS UUID
@@ -14,7 +30,7 @@ SET search_path = planora, pg_temp
 AS $$
   SELECT id
   FROM planora.users
-  WHERE lower(email) = lower(current_user)
+  WHERE lower(email) = planora.effective_user_email()
     AND is_active = TRUE
   LIMIT 1;
 $$;
@@ -29,7 +45,7 @@ AS $$
     SELECT 1
     FROM planora.users u
     JOIN planora.roles r ON r.id = u.role_id
-    WHERE lower(u.email) = lower(current_user)
+    WHERE lower(u.email) = planora.effective_user_email()
       AND u.is_active = TRUE
       AND r.code = p_role_code
   );
@@ -45,7 +61,7 @@ AS $$
     SELECT 1
     FROM planora.users u
     JOIN planora.roles r ON r.id = u.role_id
-    WHERE lower(u.email) = lower(current_user)
+    WHERE lower(u.email) = planora.effective_user_email()
       AND u.is_active = TRUE
       AND r.can_view_all = TRUE
   );
@@ -100,6 +116,7 @@ AS $$
     );
 $$;
 
+GRANT EXECUTE ON FUNCTION planora.effective_user_email() TO planora_app_user;
 GRANT EXECUTE ON FUNCTION planora.current_app_user_id() TO planora_app_user;
 GRANT EXECUTE ON FUNCTION planora.has_role(TEXT) TO planora_app_user;
 GRANT EXECUTE ON FUNCTION planora.is_admin_or_manager() TO planora_app_user;

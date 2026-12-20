@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   Injectable,
   InternalServerErrorException,
@@ -12,6 +13,7 @@ import type { AuthUserContext } from '../auth/auth.types';
 interface CachedPoolEntry {
   pool: Pool;
   expiresAt: number;
+  tokenHash: string;
 }
 
 interface LakebaseCredentialResponse {
@@ -100,12 +102,56 @@ export class LakebaseService implements OnModuleInit, OnModuleDestroy {
     return { token: data.token, expiresAt };
   }
 
+  private hashToken(token: string): string {
+    return createHash('sha256').update(token).digest('hex');
+  }
+
   private async getPoolForUser(user: AuthUserContext): Promise<Pool> {
     const cacheKey = user.email.toLowerCase();
     const now = Date.now();
     const existing = this.userPools.get(cacheKey);
 
-    // Reuse cached pool until 5 minutes before token expiry
+    const pgHost = this.getRequiredConfig('PG_HOST');
+    const pgPort = Number(this.config.get<string>('PG_PORT') ?? 5432);
+    const pgDatabase = this.config.get<string>('PG_DATABASE') ?? 'databricks_postgres';
+
+    // Local dev override: direct Lakebase OAuth token copied from Lakebase UI
+    if (user.directLakebaseToken) {
+      const tokenHash = this.hashToken(user.directLakebaseToken);
+      if (
+        existing &&
+        existing.tokenHash === tokenHash &&
+        now < existing.expiresAt - 60_000
+      ) {
+        return existing.pool;
+      }
+
+      if (existing) {
+        this.userPools.delete(cacheKey);
+        void existing.pool.end().catch(() => undefined);
+      }
+
+      const pool = new Pool({
+        host: pgHost,
+        port: pgPort,
+        database: pgDatabase,
+        user: user.email,
+        password: user.directLakebaseToken,
+        ssl: { rejectUnauthorized: true },
+        max: 5,
+        idleTimeoutMillis: 30_000,
+      });
+
+      this.userPools.set(cacheKey, {
+        pool,
+        expiresAt: now + 55 * 60 * 1000,
+        tokenHash,
+      });
+      this.logger.log(`Created direct Lakebase pool for ${user.email}`);
+      return pool;
+    }
+
+    // Reuse cached OBO pool until 5 minutes before token expiry
     if (existing && now < existing.expiresAt - 5 * 60 * 1000) {
       return existing.pool;
     }
@@ -114,10 +160,6 @@ export class LakebaseService implements OnModuleInit, OnModuleDestroy {
       this.userPools.delete(cacheKey);
       void existing.pool.end().catch(() => undefined);
     }
-
-    const pgHost = this.getRequiredConfig('PG_HOST');
-    const pgPort = Number(this.config.get<string>('PG_PORT') ?? 5432);
-    const pgDatabase = this.config.get<string>('PG_DATABASE') ?? 'databricks_postgres';
 
     const credential = await this.generateDatabaseCredential(user.accessToken);
 
@@ -132,7 +174,11 @@ export class LakebaseService implements OnModuleInit, OnModuleDestroy {
       idleTimeoutMillis: 30_000,
     });
 
-    this.userPools.set(cacheKey, { pool, expiresAt: credential.expiresAt });
+    this.userPools.set(cacheKey, {
+      pool,
+      expiresAt: credential.expiresAt,
+      tokenHash: this.hashToken(credential.token),
+    });
     this.logger.log(`Created OBO Lakebase pool for ${user.email}`);
     return pool;
   }
@@ -147,6 +193,17 @@ export class LakebaseService implements OnModuleInit, OnModuleDestroy {
     params: unknown[] = [],
   ): Promise<QueryResult<T>> {
     const pool = await this.getPoolForUser(user);
-    return pool.query<T>(text, params);
+    try {
+      return await pool.query<T>(text, params);
+    } catch (error) {
+      // Evict pool on failure so expired or invalid tokens are not reused
+      const cacheKey = user.email.toLowerCase();
+      const cached = this.userPools.get(cacheKey);
+      if (cached && cached.pool === pool) {
+        this.userPools.delete(cacheKey);
+        void pool.end().catch(() => undefined);
+      }
+      throw error;
+    }
   }
 }
