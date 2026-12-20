@@ -42,7 +42,13 @@ jobs:
             | jq -r '"app=\(.name) git_repo=\(.git_repository.url // "none") state=\(.app_status.state // .status.state // "unknown")"'
 
       - name: Trigger deployment from Git
-        run: databricks apps deploy "$APP_NAME" --auto-approve --timeout 10m
+        # git_source must be sent explicitly: on the very first deployment there
+        # is no active deployment whose source could be reused. The repository
+        # itself (URL + provider) is configured on the app; only the branch
+        # reference is supplied here.
+        run: |
+          databricks apps deploy "$APP_NAME" --auto-approve --timeout 10m \
+            --json '{"git_source":{"branch":"main"}}'
 
       - name: Wait for app to be running
         run: |

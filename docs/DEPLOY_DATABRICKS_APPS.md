@@ -103,8 +103,9 @@ What the workflow does (`.github/workflows/deploy.yml`):
 
 1. Checks out the repo and installs the Databricks CLI.
 2. Verifies the PAT works and the app exists (`databricks apps get planora`).
-3. Runs `databricks apps deploy planora --auto-approve --timeout 10m`.
+3. Runs `databricks apps deploy planora --auto-approve --timeout 10m --json '{"git_source":{"branch":"main"}}'`.
    - This creates a **deployment** of the Git-backed app. Databricks clones the configured branch, runs `npm install` + `npm run build` (from root `package.json`), reads `app.yaml`, starts `node backend/dist/main.js`, and checks `GET /api/health`.
+   - `git_source` must be passed explicitly: the API only reuses the previous deployment's source when an active deployment already exists. On the very first deployment you get `Source code path or git source is required for an app with no previous active deployment` if it's omitted. The repository URL/provider live on the app; only the branch is in the request.
 4. Polls `databricks apps get planora` until the state is `RUNNING`.
 
 ### Step 7 — Verify
@@ -244,6 +245,7 @@ After deployment:
 | `Invalid access token` / 401 in workflow | `DATABRICKS_TOKEN` secret missing, expired, or PAT lacks scopes; regenerate PAT with Apps + Postgres access |
 | `DATABRICKS_HOST` error | Set repository variable to full URL `https://<workspace>.cloud.databricks.com` (no trailing slash) |
 | Workflow deploys but serves old code | Databricks deploys the latest commit on the configured branch; confirm the app's Git reference is `main` and the app page's Deployments list shows your commit |
+| `Source code path or git source is required for an app with no previous active deployment` | First deployment with no active deployment to reuse; the deploy request omitted `git_source`. Fixed in the workflow by passing `--json '{"git_source":{"branch":"main"}}'` |
 | `App source is not a Git repository` / deploy asks for source path | App was created without a Git source; edit app settings → Configure Git repository (public repo URL + branch) |
 | `user token passthrough not enabled` / missing `x-forwarded-access-token` | Workspace user authorization disabled or `postgres` scope not added in app Settings → User authorization; user must consent |
 | `Failed to obtain Lakebase OAuth credential (HTTP 403)` | OBO token lacks `postgres` scope, or `LAKEBASE_ENDPOINT` not resolved (resource key must be `postgres`) |
