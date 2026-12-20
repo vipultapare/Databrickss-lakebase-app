@@ -20,6 +20,12 @@ export interface DbHealthResponse {
   visibleTasksCount: number;
 }
 
+export interface MeResponse {
+  email: string;
+  displayName: string | null;
+  authMode: AuthMode;
+}
+
 const DEV_AUTH_STORAGE_KEY = 'planora_dev_lakebase_auth';
 
 export function getDevLakebaseCredentials(): DevLakebaseCredentials | null {
@@ -94,4 +100,8 @@ export function fetchAuthMode(): Promise<{ mode: AuthMode }> {
 
 export function fetchDbHealth(): Promise<DbHealthResponse> {
   return apiFetch<DbHealthResponse>('/health/db');
+}
+
+export function fetchMe(): Promise<MeResponse> {
+  return apiFetch<MeResponse>('/auth/me');
 }

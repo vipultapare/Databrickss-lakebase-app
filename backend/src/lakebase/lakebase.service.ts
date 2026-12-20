@@ -14,6 +14,7 @@ import {
   type Repository,
 } from 'typeorm';
 import type { AuthUserContext } from '../auth/auth.types';
+import { normalizeDatabricksHost } from '../common/databricks-host';
 import { PLANORA_ENTITIES } from '../entities';
 
 interface CachedDataSourceEntry {
@@ -88,7 +89,9 @@ export class LakebaseService implements OnModuleInit, OnModuleDestroy {
   private async generateDatabaseCredential(
     userOboToken: string,
   ): Promise<{ token: string; expiresAt: number }> {
-    const host = this.getRequiredConfig('DATABRICKS_HOST').replace(/\/+$/, '');
+    const host = normalizeDatabricksHost(
+      this.getRequiredConfig('DATABRICKS_HOST'),
+    );
     const endpoint = this.getRequiredConfig('LAKEBASE_ENDPOINT');
 
     const response = await fetch(`${host}/api/2.0/postgres/credentials`, {

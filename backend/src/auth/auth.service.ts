@@ -6,6 +6,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { normalizeDatabricksHost } from '../common/databricks-host';
 import type { AuthMode, AuthUserContext, AuthenticatedRequest } from './auth.types';
 
 const execFileAsync = promisify(execFile);
@@ -40,7 +41,9 @@ export class AuthService {
   }
 
   private getDatabricksHost(): string {
-    const host = (this.config.get<string>('DATABRICKS_HOST') ?? '').trim().replace(/\/+$/, '');
+    const host = normalizeDatabricksHost(
+      this.config.get<string>('DATABRICKS_HOST'),
+    );
     if (!host) {
       throw new UnauthorizedException('DATABRICKS_HOST is not configured on the backend.');
     }

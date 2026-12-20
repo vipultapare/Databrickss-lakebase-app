@@ -5,7 +5,6 @@ import {
   type CreateProjectRequest,
 } from '../api/projects';
 import {
-  INITIAL_PROJECTS,
   INITIAL_TASKS,
   INITIAL_TEAM,
 } from '../data/mockProjectData';
@@ -60,8 +59,8 @@ interface WorkspaceState {
 }
 
 const initialState: WorkspaceState = {
-  projects: INITIAL_PROJECTS,
-  projectsLoading: false,
+  projects: [],
+  projectsLoading: true,
   projectsError: null,
   tasks: INITIAL_TASKS,
   team: INITIAL_TEAM,
@@ -262,6 +261,7 @@ const workspaceSlice = createSlice({
       .addCase(loadProjects.fulfilled, (state, action) => {
         state.projectsLoading = false;
         state.projects = action.payload;
+        state.projectsError = null;
       })
       .addCase(loadProjects.rejected, (state, action) => {
         state.projectsLoading = false;

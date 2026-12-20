@@ -251,6 +251,7 @@ After deployment:
 | `App source is not a Git repository` / deploy asks for source path | App was created without a Git source; edit app settings → Configure Git repository (public repo URL + branch) |
 | `user token passthrough not enabled` / missing `x-forwarded-access-token` | Workspace user authorization disabled or `postgres` scope not added in app Settings → User authorization; user must consent |
 | `Failed to obtain Lakebase OAuth credential (HTTP 403)` | OBO token lacks `postgres` scope, or `LAKEBASE_ENDPOINT` not resolved (resource key must be `postgres`) |
+| `TypeError: Failed to parse URL from dbc-....cloud.databricks.com/api/2.0/postgres/credentials` / `ERR_INVALID_URL` | Databricks Apps injects `DATABRICKS_HOST` **without** `https://`. Backend normalizes it in `backend/src/common/databricks-host.ts`; if you see this on an older deployment, redeploy after pulling that fix |
 | `Missing required environment variable: LAKEBASE_ENDPOINT` | `postgres` app resource missing or named differently — re-add resource with key `postgres` |
 | `permission denied for schema planora` | User's Lakebase OAuth role / `planora_app_user` grants missing; or connected through a `-pooler` host (must use direct host, port 5432) |
 | 502 Bad Gateway right after deploy | App crashed or not listening on `0.0.0.0:$DATABRICKS_APP_PORT`; check `databricks apps logs planora` |

@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from 'react';
-import { Button } from '@mui/material';
+import { Alert, Button } from '@mui/material';
 import {
   CalendarClock,
   CheckCircle2,
@@ -88,6 +88,10 @@ const PRIORITY_FILTER_OPTIONS: DropdownOption<PriorityLevel | 'All'>[] = [
 export function DashboardPage() {
   const dispatch = useAppDispatch();
   const projects = useAppSelector((state) => state.workspace.projects);
+  const projectsLoading = useAppSelector(
+    (state) => state.workspace.projectsLoading
+  );
+  const projectsError = useAppSelector((state) => state.workspace.projectsError);
   const tasks = useAppSelector((state) => state.workspace.tasks);
   const team = useAppSelector((state) => state.workspace.team);
   const taskStatusFilter = useAppSelector((state) => state.workspace.taskStatusFilter);
@@ -274,7 +278,24 @@ export function DashboardPage() {
       </div>
 
       {/* Row 1: 4 Project Overview KPI Cards */}
-      {isSimulatingLoad ? (
+      {projectsError ? (
+        <Alert
+          severity="error"
+          action={
+            <Button
+              color="inherit"
+              size="small"
+              onClick={() => void dispatch(loadProjects())}
+            >
+              Retry
+            </Button>
+          }
+        >
+          Could not load your Lakebase projects: {projectsError}
+        </Alert>
+      ) : null}
+
+      {isSimulatingLoad || projectsLoading ? (
         <LoadingState variant="cards" />
       ) : (
         <section

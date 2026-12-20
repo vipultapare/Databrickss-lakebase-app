@@ -5,8 +5,10 @@ import { useNavigate } from 'react-router-dom';
 import {
   fetchAuthMode,
   fetchDbHealth,
+  fetchMe,
   type AuthMode,
   type DbHealthResponse,
+  type MeResponse,
 } from '../../api/client';
 import { useAppDispatch, useAppSelector } from '../../store/hooks';
 import {
@@ -32,6 +34,7 @@ export function Header() {
   const [profileAnchor, setProfileAnchor] = useState<HTMLElement | null>(null);
   const [authMode, setAuthMode] = useState<AuthMode | null>(null);
   const [dbHealth, setDbHealth] = useState<DbHealthResponse | null>(null);
+  const [me, setMe] = useState<MeResponse | null>(null);
   const [devAuthOpen, setDevAuthOpen] = useState(false);
 
   useEffect(() => {
@@ -40,23 +43,35 @@ export function Header() {
       .then((res) => {
         if (!active) return;
         setAuthMode(res.mode);
-        return fetchDbHealth();
+        return fetchMe();
       })
-      .then((health) => {
-        if (active && health) setDbHealth(health);
+      .then((identity) => {
+        if (active && identity) setMe(identity);
       })
       .catch(() => {
-        // Backend may not be running yet; keep UI functional with fallback profile
+        // Identity is resolved by the Databricks Apps proxy. If it is
+        // unavailable, keep the header neutral instead of showing mock users.
       });
+
+    // DB role is a secondary detail; a Lakebase failure must not hide the
+    // real signed-in identity.
+    fetchDbHealth()
+      .then((health) => {
+        if (active) setDbHealth(health);
+      })
+      .catch(() => {
+        if (active) setDbHealth(null);
+      });
+
     return () => {
       active = false;
     };
   }, []);
 
-  const displayEmail = dbHealth?.pgCurrentUser ?? 'm.patel@planora.io';
-  const displayName = dbHealth?.pgCurrentUser
-    ? dbHealth.pgCurrentUser.split('@')[0]
-    : 'Maya Patel';
+  const displayEmail = me?.email ?? 'Not signed in';
+  const displayName =
+    me?.displayName ||
+    (me?.email ? me.email.split('@')[0] : 'Unknown user');
   const displayInitials = displayName.slice(0, 2).toUpperCase();
 
   const unreadNotifications = notifications.filter((n) => !n.read).length;
@@ -294,7 +309,7 @@ export function Header() {
         <div className="px-4 py-2.5">
           <p className="text-sm font-semibold text-[#141c18]">{displayName}</p>
           <p className="text-xs text-[#68756e]">
-            {dbHealth?.appRole ? `Role: ${dbHealth.appRole}` : 'Program Delivery Manager'}
+            {dbHealth?.appRole ? `Role: ${dbHealth.appRole}` : 'Role unavailable'}
           </p>
         </div>
         <Divider sx={{ my: 0.5 }} />
