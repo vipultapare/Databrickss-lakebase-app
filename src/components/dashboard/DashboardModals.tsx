@@ -5,9 +5,9 @@ import { UPCOMING_REMINDERS } from '../../data/mockProjectData';
 import { useAppDispatch, useAppSelector } from '../../store/hooks';
 import { closeModal, showToast } from '../../store/uiSlice';
 import {
-  addProject,
   addTask,
   addTeamMember,
+  createProjectAsync,
   setSelectedProjectId,
   setSelectedTaskId,
   updateProjectStatus,
@@ -55,6 +55,8 @@ export function DashboardModals() {
   const [projectPriority, setProjectPriority] = useState<PriorityLevel>('High');
   const [projectDue, setProjectDue] = useState('Dec 24, 2026');
   const [projectDesc, setProjectDesc] = useState('');
+  const [projectSubmitting, setProjectSubmitting] = useState(false);
+  const [projectError, setProjectError] = useState<string | null>(null);
 
   // Add Task state
   const [taskTitle, setTaskTitle] = useState('');
@@ -72,30 +74,43 @@ export function DashboardModals() {
   const [memberTask, setMemberTask] = useState('');
 
   const handleClose = () => {
+    setProjectError(null);
     dispatch(closeModal());
     if (activeModal === 'projectDetail') dispatch(setSelectedProjectId(null));
     if (activeModal === 'taskDetail') dispatch(setSelectedTaskId(null));
   };
 
-  const handleCreateProject = (e: FormEvent) => {
+  const handleCreateProject = async (e: FormEvent) => {
     e.preventDefault();
     if (!projectName.trim()) return;
-    dispatch(
-      addProject({
-        name: projectName.trim(),
-        owner: projectOwner.trim() || 'Maya Patel',
-        category: projectCategory,
-        priority: projectPriority,
-        dueDate: projectDue.trim() || 'Dec 24, 2026',
-        description:
-          projectDesc.trim() ||
-          'Created from the Planora Project Management Dashboard.',
-      })
-    );
-    setProjectName('');
-    setProjectDesc('');
-    dispatch(closeModal());
-    dispatch(showToast('New project added to portfolio'));
+
+    setProjectSubmitting(true);
+    setProjectError(null);
+
+    try {
+      await dispatch(
+        createProjectAsync({
+          name: projectName.trim(),
+          category: projectCategory,
+          priority: projectPriority,
+          dueDate: projectDue.trim() || 'Dec 24, 2026',
+          description:
+            projectDesc.trim() ||
+            'Created from the Planora Project Management Dashboard.',
+        })
+      ).unwrap();
+
+      setProjectName('');
+      setProjectDesc('');
+      dispatch(closeModal());
+      dispatch(showToast('New project saved to Lakebase'));
+    } catch (err) {
+      setProjectError(
+        typeof err === 'string' ? err : 'Failed to create project in Lakebase.'
+      );
+    } finally {
+      setProjectSubmitting(false);
+    }
   };
 
   const handleCreateTask = (e: FormEvent) => {
@@ -153,14 +168,19 @@ export function DashboardModals() {
               type="submit"
               form="new-project-form"
               variant="contained"
-              disabled={!projectName.trim()}
+              disabled={!projectName.trim() || projectSubmitting}
             >
-              Create Project
+              {projectSubmitting ? 'Creating...' : 'Create Project'}
             </Button>
           </>
         }
       >
         <form id="new-project-form" onSubmit={handleCreateProject} className="space-y-4 pt-2">
+          {projectError ? (
+            <div className="rounded-xl border border-[#f5c6c6] bg-[#fdf2f2] px-3.5 py-2.5 text-xs text-[#a82424]">
+              {projectError}
+            </div>
+          ) : null}
           <TextField
             label="Project Name"
             placeholder="e.g. Mobile Companion App"

@@ -1,4 +1,9 @@
-import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
+import { createAsyncThunk, createSlice, type PayloadAction } from '@reduxjs/toolkit';
+import {
+  createProjectApi,
+  fetchProjects,
+  type CreateProjectRequest,
+} from '../api/projects';
 import {
   INITIAL_PROJECTS,
   INITIAL_TASKS,
@@ -14,8 +19,37 @@ import type {
 } from '../types/project';
 import { getInitials } from '../utils/formatters';
 
+export const loadProjects = createAsyncThunk<Project[], void, { rejectValue: string }>(
+  'workspace/loadProjects',
+  async (_, { rejectWithValue }) => {
+    try {
+      return await fetchProjects();
+    } catch (err) {
+      return rejectWithValue(
+        err instanceof Error ? err.message : 'Failed to load projects',
+      );
+    }
+  },
+);
+
+export const createProjectAsync = createAsyncThunk<
+  Project,
+  CreateProjectRequest,
+  { rejectValue: string }
+>('workspace/createProject', async (payload, { rejectWithValue }) => {
+  try {
+    return await createProjectApi(payload);
+  } catch (err) {
+    return rejectWithValue(
+      err instanceof Error ? err.message : 'Failed to create project',
+    );
+  }
+});
+
 interface WorkspaceState {
   projects: Project[];
+  projectsLoading: boolean;
+  projectsError: string | null;
   tasks: ProjectTask[];
   team: TeamMember[];
   selectedProjectId: string | null;
@@ -27,6 +61,8 @@ interface WorkspaceState {
 
 const initialState: WorkspaceState = {
   projects: INITIAL_PROJECTS,
+  projectsLoading: false,
+  projectsError: null,
   tasks: INITIAL_TASKS,
   team: INITIAL_TEAM,
   selectedProjectId: null,
@@ -216,6 +252,24 @@ const workspaceSlice = createSlice({
         tasksTotal: 4,
       });
     },
+  },
+  extraReducers: (builder) => {
+    builder
+      .addCase(loadProjects.pending, (state) => {
+        state.projectsLoading = true;
+        state.projectsError = null;
+      })
+      .addCase(loadProjects.fulfilled, (state, action) => {
+        state.projectsLoading = false;
+        state.projects = action.payload;
+      })
+      .addCase(loadProjects.rejected, (state, action) => {
+        state.projectsLoading = false;
+        state.projectsError = action.payload ?? 'Failed to load projects';
+      })
+      .addCase(createProjectAsync.fulfilled, (state, action) => {
+        state.projects.unshift(action.payload);
+      });
   },
 });
 

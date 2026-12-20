@@ -7,6 +7,8 @@ import {
   setDevLakebaseCredentials,
   type DbHealthResponse,
 } from '../../api/client';
+import { useAppDispatch } from '../../store/hooks';
+import { loadProjects } from '../../store/workspaceSlice';
 import { Modal } from './Modal';
 
 interface DevAuthModalProps {
@@ -22,6 +24,7 @@ export function DevAuthModal({
   currentHealth,
   onHealthUpdated,
 }: DevAuthModalProps) {
+  const dispatch = useAppDispatch();
   const [email, setEmail] = useState('');
   const [token, setToken] = useState('');
   const [loading, setLoading] = useState(false);
@@ -50,6 +53,7 @@ export function DevAuthModal({
       setDevLakebaseCredentials({ email, token });
       const health = await fetchDbHealth();
       onHealthUpdated(health);
+      void dispatch(loadProjects());
     } catch (err) {
       clearDevLakebaseCredentials();
       onHealthUpdated(null);
@@ -69,6 +73,7 @@ export function DevAuthModal({
     try {
       const health = await fetchDbHealth();
       onHealthUpdated(health);
+      void dispatch(loadProjects());
     } catch (err) {
       onHealthUpdated(null);
       setError(err instanceof Error ? err.message : 'Could not connect via Databricks CLI.');

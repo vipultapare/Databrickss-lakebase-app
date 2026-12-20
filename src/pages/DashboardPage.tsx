@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { Button } from '@mui/material';
 import {
   CalendarClock,
@@ -41,6 +41,7 @@ import {
   showToast,
 } from '../store/uiSlice';
 import {
+  loadProjects,
   resetFilters,
   setSelectedProjectId,
   setSelectedTaskId,
@@ -98,11 +99,15 @@ export function DashboardPage() {
 
   const primaryReminder = UPCOMING_REMINDERS[0];
 
-  // Overview KPIs derived from Redux workspace state + historical baseline
+  useEffect(() => {
+    void dispatch(loadProjects());
+  }, [dispatch]);
+
+  // Overview KPIs derived directly from Lakebase RLS-filtered projects
   const kpiStats = useMemo(() => {
-    const total = projects.length + 18;
-    const completed = projects.filter((p) => p.status === 'Completed').length + 8;
-    const active = projects.filter((p) => p.status === 'In Progress').length + 10;
+    const total = projects.length;
+    const completed = projects.filter((p) => p.status === 'Completed').length;
+    const active = projects.filter((p) => p.status === 'In Progress').length;
     const pending = projects.filter(
       (p) => p.status === 'Pending' || p.status === 'At Risk'
     ).length;
@@ -385,7 +390,7 @@ export function DashboardPage() {
           >
             <div className="space-y-2.5">
               {projects.slice(0, 5).map((project) => {
-                const visual = CATEGORY_VISUALS[project.category];
+                const visual = CATEGORY_VISUALS[project.category] ?? CATEGORY_VISUALS.Platform;
                 return (
                   <ProjectCard
                     key={project.id}

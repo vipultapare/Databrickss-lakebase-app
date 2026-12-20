@@ -99,7 +99,7 @@ export function Header() {
 
       {/* Right: dev auth switcher (local-cli only), messages, notifications, user profile */}
       <div className="flex items-center gap-2 sm:gap-2.5">
-        {authMode === 'local-cli' ? (
+        {authMode !== 'databricks-apps' && authMode !== 'databricks-oauth' ? (
           <button
             type="button"
             onClick={() => setDevAuthOpen(true)}
