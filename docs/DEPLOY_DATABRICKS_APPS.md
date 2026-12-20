@@ -244,6 +244,8 @@ After deployment:
 | `databricks apps get planora` says app not found | App name mismatch or app not created yet — create it via UI (Path A Step 3) |
 | `Invalid access token` / 401 in workflow | `DATABRICKS_TOKEN` secret missing, expired, or PAT lacks scopes; regenerate PAT with Apps + Postgres access |
 | `DATABRICKS_HOST` error | Set repository variable to full URL `https://<workspace>.cloud.databricks.com` (no trailing slash) |
+| Build fails (`Failed to build app`) / `Could not find a declaration file for module 'express'` / `tsc: not found` | Databricks builds with `NODE_ENV=production`, so plain `npm install` skips `devDependencies` (TypeScript, Vite, Nest CLI, `@types/*`). Root `build` now runs `npm install --include=dev` for root and backend — keep those flags |
+| App starts but crashes immediately | Check Logs; usually a missing env var (`LAKEBASE_ENDPOINT`, `PGHOST`) or Lakebase credential/permission error |
 | Workflow deploys but serves old code | Databricks deploys the latest commit on the configured branch; confirm the app's Git reference is `main` and the app page's Deployments list shows your commit |
 | `Source code path or git source is required for an app with no previous active deployment` | First deployment with no active deployment to reuse; the deploy request omitted `git_source`. Fixed in the workflow by passing `--json '{"git_source":{"branch":"main"}}'` |
 | `App source is not a Git repository` / deploy asks for source path | App was created without a Git source; edit app settings → Configure Git repository (public repo URL + branch) |

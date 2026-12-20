@@ -62,3 +62,7 @@ jobs:
           done
           echo "App did not reach RUNNING state within 5 minutes" >&2
           exit 1
+
+      - name: Show app logs on failure
+        if: failure()
+        run: databricks apps logs "$APP_NAME" --tail-lines 200 || true
