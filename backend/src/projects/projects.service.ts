@@ -3,8 +3,15 @@ import {
   ForbiddenException,
   Injectable,
 } from '@nestjs/common';
+import { QueryFailedError } from 'typeorm';
 import type { AuthUserContext } from '../auth/auth.types';
-import type { PriorityLevel, WorkStatus } from '../entities';
+import {
+  ProjectEntity,
+  ProjectMemberEntity,
+  UserEntity,
+  type PriorityLevel,
+  type WorkStatus,
+} from '../entities';
 import { LakebaseService } from '../lakebase/lakebase.service';
 import type { CreateProjectDto } from './dto/create-project.dto';
 
@@ -23,21 +30,6 @@ export interface ProjectResponse {
   completedTasks: number;
   totalTasks: number;
   description: string;
-}
-
-interface ProjectQueryRow {
-  id: string;
-  code: string;
-  name: string;
-  owner_name: string;
-  category: string;
-  status: WorkStatus;
-  priority: PriorityLevel;
-  progress: number;
-  due_date: string | Date | null;
-  description: string;
-  total_tasks: number;
-  completed_tasks: number;
 }
 
 const AVATAR_BG_PALETTE = ['#e6f5ee', '#f6d5cb', '#dcd9f6', '#f7e5c4', '#d9ecc9'];
@@ -82,73 +74,66 @@ export class ProjectsService {
     return parsed.toISOString().slice(0, 10);
   }
 
-  private mapRow(row: ProjectQueryRow): ProjectResponse {
-    const owner = row.owner_name || 'Unassigned';
+  private toResponse(
+    project: ProjectEntity,
+    fallbackOwnerName?: string,
+  ): ProjectResponse {
+    const owner =
+      project.owner?.full_name ||
+      project.owner?.email ||
+      fallbackOwnerName ||
+      'Unassigned';
+    const tasks = project.tasks ?? [];
+    const totalTasks = tasks.length;
+    const completedTasks = tasks.filter((t) => t.status === 'Completed').length;
+
     return {
-      id: row.id,
-      code: row.code,
-      name: row.name,
+      id: project.id,
+      code: project.code,
+      name: project.name,
       owner,
       ownerInitials: this.getInitials(owner),
       ownerBg: this.pickBgColor(owner),
-      category: row.category,
-      status: row.status,
-      priority: row.priority,
-      progress: Number(row.progress ?? 0),
-      dueDate: this.formatDueDate(row.due_date),
-      completedTasks: Number(row.completed_tasks ?? 0),
-      totalTasks: Number(row.total_tasks ?? 0),
-      description: row.description ?? '',
+      category: project.category,
+      status: project.status,
+      priority: project.priority,
+      progress: Number(project.progress ?? 0),
+      dueDate: this.formatDueDate(project.due_date),
+      completedTasks,
+      totalTasks,
+      description: project.description ?? '',
     };
   }
 
   async findAll(user: AuthUserContext): Promise<ProjectResponse[]> {
-    const result = await this.lakebase.queryAsUser<ProjectQueryRow>(
-      user,
-      `
-      SELECT
-        p.id,
-        p.code,
-        p.name,
-        COALESCE(u.full_name, u.email, 'Unassigned') AS owner_name,
-        p.category,
-        p.status,
-        p.priority,
-        p.progress,
-        p.due_date,
-        p.description,
-        COUNT(t.id)::int AS total_tasks,
-        COUNT(t.id) FILTER (WHERE t.status = 'Completed')::int AS completed_tasks
-      FROM planora.projects p
-      LEFT JOIN planora.users u ON u.id = p.owner_id
-      LEFT JOIN planora.tasks t ON t.project_id = p.id
-      GROUP BY p.id, u.full_name, u.email
-      ORDER BY p.created_at DESC
-      `,
-    );
+    try {
+      const projectRepo = await this.lakebase.getRepository(user, ProjectEntity);
+      const projects = await projectRepo
+        .createQueryBuilder('project')
+        .leftJoinAndSelect('project.owner', 'owner')
+        .leftJoinAndSelect('project.tasks', 'task')
+        .orderBy('project.created_at', 'DESC')
+        .getMany();
 
-    return result.rows.map((row) => this.mapRow(row));
+      return projects.map((project) => this.toResponse(project));
+    } catch (error) {
+      this.lakebase.evictUserDataSource(user);
+      throw error;
+    }
   }
 
   async create(
     user: AuthUserContext,
     dto: CreateProjectDto,
   ): Promise<ProjectResponse> {
-    const ownerLookup = await this.lakebase.queryAsUser<{
-      id: string;
-      full_name: string;
-    }>(
-      user,
-      `
-      SELECT id, full_name
-      FROM planora.users
-      WHERE id = planora.current_app_user_id()
-      LIMIT 1
-      `,
-    );
+    const userRepo = await this.lakebase.getRepository(user, UserEntity);
+    const owner = await userRepo
+      .createQueryBuilder('u')
+      .where('lower(u.email) = lower(:email)', { email: user.email })
+      .andWhere('u.is_active = :active', { active: true })
+      .getOne();
 
-    const ownerRow = ownerLookup.rows[0];
-    if (!ownerRow) {
+    if (!owner) {
       throw new ForbiddenException(
         `User "${user.email}" is not registered or active in planora.users.`,
       );
@@ -158,72 +143,48 @@ export class ProjectsService {
       dto.code?.trim() ||
       `PL-${String(Math.floor(100 + Math.random() * 900))}`;
     const dueDate = this.normalizeDateInput(dto.dueDate);
-    const status = dto.status ?? 'In Progress';
-    const priority = dto.priority ?? 'High';
-    const description = dto.description?.trim() ?? '';
 
     try {
-      const insertResult = await this.lakebase.queryAsUser<ProjectQueryRow>(
+      const projectRepo = await this.lakebase.getRepository(user, ProjectEntity);
+      const memberRepo = await this.lakebase.getRepository(
         user,
-        `
-        INSERT INTO planora.projects (
-          code,
-          name,
-          owner_id,
-          category,
-          status,
-          priority,
-          progress,
-          due_date,
-          description
-        )
-        VALUES ($1, $2, $3, $4, $5, $6, 0, $7, $8)
-        RETURNING
-          id,
-          code,
-          name,
-          $9::text AS owner_name,
-          category,
-          status,
-          priority,
-          progress,
-          due_date,
-          description,
-          0::int AS total_tasks,
-          0::int AS completed_tasks
-        `,
-        [
-          code,
-          dto.name.trim(),
-          ownerRow.id,
-          dto.category.trim(),
-          status,
-          priority,
-          dueDate,
-          description,
-          ownerRow.full_name || user.email,
-        ],
+        ProjectMemberEntity,
       );
 
-      const created = insertResult.rows[0];
+      const entity = projectRepo.create({
+        code,
+        name: dto.name.trim(),
+        owner_id: owner.id,
+        category: dto.category.trim(),
+        status: dto.status ?? 'In Progress',
+        priority: dto.priority ?? 'High',
+        progress: 0,
+        due_date: dueDate,
+        description: dto.description?.trim() ?? '',
+      });
 
-      // Ensure owner is also recorded in project_members
-      await this.lakebase.queryAsUser(
-        user,
-        `
-        INSERT INTO planora.project_members (project_id, user_id, project_role)
-        VALUES ($1, $2, 'owner')
-        ON CONFLICT (project_id, user_id) DO NOTHING
-        `,
-        [created.id, ownerRow.id],
-      );
+      const saved = await projectRepo.save(entity);
 
-      return this.mapRow(created);
+      await memberRepo
+        .createQueryBuilder()
+        .insert()
+        .into(ProjectMemberEntity)
+        .values({
+          project_id: saved.id,
+          user_id: owner.id,
+          project_role: 'owner',
+        })
+        .orIgnore()
+        .execute();
+
+      return this.toResponse(saved, owner.full_name || user.email);
     } catch (error) {
-      const pgCode =
-        typeof error === 'object' && error !== null && 'code' in error
-          ? String((error as { code?: unknown }).code)
-          : '';
+      const driverError =
+        error instanceof QueryFailedError
+          ? (error.driverError as { code?: string } | undefined)
+          : undefined;
+      const pgCode = driverError?.code ?? '';
+
       if (pgCode === '42501') {
         throw new ForbiddenException(
           'Only Admin or Manager roles can create new projects.',

@@ -7,11 +7,17 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Pool, type QueryResult, type QueryResultRow } from 'pg';
+import {
+  DataSource,
+  type EntityTarget,
+  type ObjectLiteral,
+  type Repository,
+} from 'typeorm';
 import type { AuthUserContext } from '../auth/auth.types';
+import { PLANORA_ENTITIES } from '../entities';
 
-interface CachedPoolEntry {
-  pool: Pool;
+interface CachedDataSourceEntry {
+  dataSource: DataSource;
   expiresAt: number;
   tokenHash: string;
 }
@@ -24,7 +30,7 @@ interface LakebaseCredentialResponse {
 @Injectable()
 export class LakebaseService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(LakebaseService.name);
-  private readonly userPools = new Map<string, CachedPoolEntry>();
+  private readonly userDataSources = new Map<string, CachedDataSourceEntry>();
 
   constructor(private readonly config: ConfigService) {}
 
@@ -38,11 +44,11 @@ export class LakebaseService implements OnModuleInit, OnModuleDestroy {
   }
 
   async onModuleDestroy() {
-    const closures = Array.from(this.userPools.values()).map((entry) =>
-      entry.pool.end().catch(() => undefined),
+    const closures = Array.from(this.userDataSources.values()).map((entry) =>
+      entry.dataSource.destroy().catch(() => undefined),
     );
     await Promise.all(closures);
-    this.userPools.clear();
+    this.userDataSources.clear();
   }
 
   private getRequiredConfig(key: string): string {
@@ -53,6 +59,10 @@ export class LakebaseService implements OnModuleInit, OnModuleDestroy {
       );
     }
     return val;
+  }
+
+  private hashToken(token: string): string {
+    return createHash('sha256').update(token).digest('hex');
   }
 
   /**
@@ -102,18 +112,41 @@ export class LakebaseService implements OnModuleInit, OnModuleDestroy {
     return { token: data.token, expiresAt };
   }
 
-  private hashToken(token: string): string {
-    return createHash('sha256').update(token).digest('hex');
-  }
-
-  private async getPoolForUser(user: AuthUserContext): Promise<Pool> {
-    const cacheKey = user.email.toLowerCase();
-    const now = Date.now();
-    const existing = this.userPools.get(cacheKey);
-
+  private async createAndInitDataSource(
+    username: string,
+    password: string,
+  ): Promise<DataSource> {
     const pgHost = this.getRequiredConfig('PG_HOST');
     const pgPort = Number(this.config.get<string>('PG_PORT') ?? 5432);
-    const pgDatabase = this.config.get<string>('PG_DATABASE') ?? 'databricks_postgres';
+    const pgDatabase =
+      this.config.get<string>('PG_DATABASE') ?? 'databricks_postgres';
+    const pgSchema = this.config.get<string>('PG_SCHEMA') ?? 'planora';
+
+    const dataSource = new DataSource({
+      type: 'postgres',
+      host: pgHost,
+      port: pgPort,
+      database: pgDatabase,
+      schema: pgSchema,
+      username,
+      password,
+      ssl: { rejectUnauthorized: true },
+      entities: PLANORA_ENTITIES,
+      synchronize: false,
+      extra: {
+        max: 5,
+        idleTimeoutMillis: 30_000,
+      },
+    });
+
+    await dataSource.initialize();
+    return dataSource;
+  }
+
+  async getDataSourceForUser(user: AuthUserContext): Promise<DataSource> {
+    const cacheKey = user.email.toLowerCase();
+    const now = Date.now();
+    const existing = this.userDataSources.get(cacheKey);
 
     // Local dev override: direct Lakebase OAuth token copied from Lakebase UI
     if (user.directLakebaseToken) {
@@ -121,88 +154,95 @@ export class LakebaseService implements OnModuleInit, OnModuleDestroy {
       if (
         existing &&
         existing.tokenHash === tokenHash &&
+        existing.dataSource.isInitialized &&
         now < existing.expiresAt - 60_000
       ) {
-        return existing.pool;
+        return existing.dataSource;
       }
 
       if (existing) {
-        this.userPools.delete(cacheKey);
-        void existing.pool.end().catch(() => undefined);
+        this.userDataSources.delete(cacheKey);
+        void existing.dataSource.destroy().catch(() => undefined);
       }
 
-      const pool = new Pool({
-        host: pgHost,
-        port: pgPort,
-        database: pgDatabase,
-        user: user.email,
-        password: user.directLakebaseToken,
-        ssl: { rejectUnauthorized: true },
-        max: 5,
-        idleTimeoutMillis: 30_000,
-      });
+      const dataSource = await this.createAndInitDataSource(
+        user.email,
+        user.directLakebaseToken,
+      );
 
-      this.userPools.set(cacheKey, {
-        pool,
+      this.userDataSources.set(cacheKey, {
+        dataSource,
         expiresAt: now + 55 * 60 * 1000,
         tokenHash,
       });
-      this.logger.log(`Created direct Lakebase pool for ${user.email}`);
-      return pool;
+      this.logger.log(`Initialized direct TypeORM DataSource for ${user.email}`);
+      return dataSource;
     }
 
-    // Reuse cached OBO pool until 5 minutes before token expiry
-    if (existing && now < existing.expiresAt - 5 * 60 * 1000) {
-      return existing.pool;
+    // Reuse cached OBO DataSource until 5 minutes before token expiry
+    if (
+      existing &&
+      existing.dataSource.isInitialized &&
+      now < existing.expiresAt - 5 * 60 * 1000
+    ) {
+      return existing.dataSource;
     }
 
     if (existing) {
-      this.userPools.delete(cacheKey);
-      void existing.pool.end().catch(() => undefined);
+      this.userDataSources.delete(cacheKey);
+      void existing.dataSource.destroy().catch(() => undefined);
     }
 
     const credential = await this.generateDatabaseCredential(user.accessToken);
+    const dataSource = await this.createAndInitDataSource(
+      user.email,
+      credential.token,
+    );
 
-    const pool = new Pool({
-      host: pgHost,
-      port: pgPort,
-      database: pgDatabase,
-      user: user.email,
-      password: credential.token,
-      ssl: { rejectUnauthorized: true },
-      max: 5,
-      idleTimeoutMillis: 30_000,
-    });
-
-    this.userPools.set(cacheKey, {
-      pool,
+    this.userDataSources.set(cacheKey, {
+      dataSource,
       expiresAt: credential.expiresAt,
       tokenHash: this.hashToken(credential.token),
     });
-    this.logger.log(`Created OBO Lakebase pool for ${user.email}`);
-    return pool;
+    this.logger.log(`Initialized OBO TypeORM DataSource for ${user.email}`);
+    return dataSource;
   }
 
   /**
-   * Executes a parameterized SQL query directly under the signed-in user's
-   * Lakebase Postgres OAuth identity so Row-Level Security (RLS) is enforced.
+   * Returns a TypeORM Repository bound to the signed-in user's Lakebase
+   * DataSource so all queries run under their PostgreSQL RLS identity.
    */
-  async queryAsUser<T extends QueryResultRow = QueryResultRow>(
+  async getRepository<T extends ObjectLiteral>(
+    user: AuthUserContext,
+    entity: EntityTarget<T>,
+  ): Promise<Repository<T>> {
+    const dataSource = await this.getDataSourceForUser(user);
+    return dataSource.getRepository(entity);
+  }
+
+  evictUserDataSource(user: AuthUserContext): void {
+    const cacheKey = user.email.toLowerCase();
+    const cached = this.userDataSources.get(cacheKey);
+    if (cached) {
+      this.userDataSources.delete(cacheKey);
+      void cached.dataSource.destroy().catch(() => undefined);
+    }
+  }
+
+  /**
+   * Executes a raw parameterized SQL query on the user's TypeORM DataSource.
+   */
+  async queryAsUser<T = Record<string, unknown>>(
     user: AuthUserContext,
     text: string,
     params: unknown[] = [],
-  ): Promise<QueryResult<T>> {
-    const pool = await this.getPoolForUser(user);
+  ): Promise<{ rows: T[] }> {
+    const dataSource = await this.getDataSourceForUser(user);
     try {
-      return await pool.query<T>(text, params);
+      const rows = (await dataSource.query(text, params)) as T[];
+      return { rows };
     } catch (error) {
-      // Evict pool on failure so expired or invalid tokens are not reused
-      const cacheKey = user.email.toLowerCase();
-      const cached = this.userPools.get(cacheKey);
-      if (cached && cached.pool === pool) {
-        this.userPools.delete(cacheKey);
-        void pool.end().catch(() => undefined);
-      }
+      this.evictUserDataSource(user);
       throw error;
     }
   }
