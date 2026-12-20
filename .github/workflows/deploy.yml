@@ -1,0 +1,58 @@
+name: Deploy Planora to Databricks Apps
+
+# Free Edition pipeline:
+# - Authenticates with a Databricks personal access token stored as the
+#   DATABRICKS_TOKEN repository secret (Free Edition has no service principals
+#   and no OIDC federation policies).
+# - Triggers a deployment of the Git-backed app configured in Databricks, so
+#   Databricks builds straight from this GitHub repository. No copy of the
+#   source is uploaded to the workspace.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: planora-deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Trigger Databricks app deployment
+    runs-on: ubuntu-latest
+    env:
+      DATABRICKS_HOST: ${{ vars.DATABRICKS_HOST }}
+      DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+      # Must match the app name created in Databricks (Apps -> planora).
+      APP_NAME: planora
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Databricks CLI
+        uses: databricks/setup-cli@main
+
+      - name: Verify credentials and app
+        run: |
+          databricks apps get "$APP_NAME" --output json \
+            | jq -r '"app=\(.name) git_repo=\(.git_repository.url // "none") state=\(.app_status.state // .status.state // "unknown")"'
+
+      - name: Trigger deployment from Git
+        run: databricks apps deploy "$APP_NAME" --auto-approve --timeout 10m
+
+      - name: Wait for app to be running
+        run: |
+          for i in $(seq 1 20); do
+            STATE=$(databricks apps get "$APP_NAME" --output json | jq -r '.app_status.state // .status.state // empty')
+            echo "Attempt $i/20: state=$STATE"
+            if [ "$STATE" = "RUNNING" ]; then
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "App did not reach RUNNING state within 5 minutes" >&2
+          exit 1

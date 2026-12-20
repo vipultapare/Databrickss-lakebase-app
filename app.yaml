@@ -1,0 +1,29 @@
+# Runtime configuration for the Planora Databricks App.
+# Databricks Apps installs root npm deps, runs root `npm run build`
+# (which also builds backend/), then runs the command below from the repo root.
+command:
+  - node
+  - backend/dist/main.js
+
+env:
+  - name: NODE_ENV
+    value: production
+
+  # Use Databricks Apps forwarded user identity + OBO token headers
+  # (X-Forwarded-Access-Token / X-Forwarded-Email) instead of local CLI auth.
+  - name: AUTH_MODE
+    value: databricks-apps
+
+  - name: PG_SCHEMA
+    value: planora
+
+  # Resolved from the `postgres` app resource declared in databricks.yml.
+  # The platform also injects PGHOST, PGPORT, PGDATABASE, PGUSER, PGPASSWORD,
+  # PGSSLMODE and DATABRICKS_HOST automatically.
+  - name: LAKEBASE_ENDPOINT
+    valueFrom: postgres
+
+# Deployment only succeeds once the NestJS server responds on /api/health.
+health_check:
+  path: /api/health
+  timeout_seconds: 120

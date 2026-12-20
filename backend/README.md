@@ -41,10 +41,12 @@ This service handles **Databricks authentication**, **On-Behalf-Of (OBO) Lakebas
 
 | Method & Path | Auth Required | What It Verifies |
 |---|---|---|
-| `GET /health` | No | NestJS server is running |
-| `GET /auth/mode` | No | Active `AUTH_MODE` |
-| `GET /auth/me` | Yes | Resolves Databricks email from OBO/CLI token (token is never returned) |
-| `GET /health/db` | Yes | Exchanges OBO token → connects to Lakebase as `current_user` → returns RLS-filtered `visibleProjects` and `visibleTasksCount` |
+| `GET /api/health` | No | NestJS server is running |
+| `GET /api/auth/mode` | No | Active `AUTH_MODE` |
+| `GET /api/auth/me` | Yes | Resolves Databricks email from OBO/CLI token (token is never returned) |
+| `GET /api/health/db` | Yes | Exchanges OBO token → connects to Lakebase as `current_user` → returns RLS-filtered `visibleProjects` and `visibleTasksCount` |
+
+> API routes use the global `/api` prefix, matching `src/api/client.ts` and the Vite dev proxy (`vite.config.ts`). In Databricks Apps the same NestJS process also serves the built frontend from `dist/` on `DATABRICKS_APP_PORT` (`0.0.0.0`).
 
 To test as another user via Postman/curl, pass their Databricks OAuth token in:
 ```http

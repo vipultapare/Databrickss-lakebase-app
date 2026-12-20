@@ -11,7 +11,8 @@ Future phases will integrate a **NestJS** backend with **Databricks SSO (OAuth /
 - **[Database Schema & ER Diagram](docs/DATABASE_SCHEMA.md)** — All 10 normalized `planora` Lakebase tables, Mermaid ER diagram, design decisions, and full DDL.
 - **[Lakebase OAuth & OBO Setup Guide](docs/LAKEBASE_OAUTH_SETUP.md)** — Databricks workspace entitlements, `databricks_auth`, `planora_app_user`, per-user OAuth roles, and OBO architecture.
 - **[Database Migrations & RLS](db/README.md)** — Idempotent SQL migrations (`001`–`004`), `effective_user_email()` helper, and RLS test script.
-- **[Backend Setup & Verification](backend/README.md)** — NestJS OBO credential exchange, `AUTH_MODE` options, and `/health/db` verification.
+- **[Backend Setup & Verification](backend/README.md)** - NestJS OBO credential exchange, `AUTH_MODE` options, and `/health/db` verification.
+- **[Deploy to Databricks Apps from GitHub](docs/DEPLOY_DATABRICKS_APPS.md)** - Free Edition walkthrough (GitHub Actions + PAT, Git-backed app, no code uploaded to the workspace) plus the paid-workspace OIDC/bundle path.
 
 ---
 

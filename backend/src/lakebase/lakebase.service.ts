@@ -35,7 +35,7 @@ export class LakebaseService implements OnModuleInit, OnModuleDestroy {
   constructor(private readonly config: ConfigService) {}
 
   onModuleInit() {
-    const pgHost = (this.config.get<string>('PG_HOST') ?? '').trim();
+    const pgHost = this.getConfigWithFallback('PG_HOST', 'PGHOST') ?? '';
     if (pgHost.includes('-pooler')) {
       this.logger.warn(
         'PG_HOST contains "-pooler". Use the direct Lakebase compute host (port 5432) for per-user OBO OAuth authentication.',
@@ -59,6 +59,22 @@ export class LakebaseService implements OnModuleInit, OnModuleDestroy {
       );
     }
     return val;
+  }
+
+  /**
+   * Resolves a setting from our local .env name first (e.g. PG_HOST) and then
+   * from the Databricks Apps Lakebase resource-injected name (e.g. PGHOST).
+   */
+  private getConfigWithFallback(
+    key: string,
+    fallbackKey: string,
+    defaultValue?: string,
+  ): string | undefined {
+    const primary = (this.config.get<string>(key) ?? '').trim();
+    if (primary) return primary;
+    const fallback = (this.config.get<string>(fallbackKey) ?? '').trim();
+    if (fallback) return fallback;
+    return defaultValue;
   }
 
   private hashToken(token: string): string {
@@ -116,11 +132,23 @@ export class LakebaseService implements OnModuleInit, OnModuleDestroy {
     username: string,
     password: string,
   ): Promise<DataSource> {
-    const pgHost = this.getRequiredConfig('PG_HOST');
-    const pgPort = Number(this.config.get<string>('PG_PORT') ?? 5432);
+    const pgHost = this.getConfigWithFallback('PG_HOST', 'PGHOST');
+    if (!pgHost) {
+      throw new InternalServerErrorException(
+        'Missing required environment variable: PG_HOST (or PGHOST)',
+      );
+    }
+    const pgPort = Number(
+      this.getConfigWithFallback('PG_PORT', 'PGPORT', '5432'),
+    );
     const pgDatabase =
-      this.config.get<string>('PG_DATABASE') ?? 'databricks_postgres';
-    const pgSchema = this.config.get<string>('PG_SCHEMA') ?? 'planora';
+      this.getConfigWithFallback(
+        'PG_DATABASE',
+        'PGDATABASE',
+        'databricks_postgres',
+      ) ?? 'databricks_postgres';
+    const pgSchema =
+      (this.config.get<string>('PG_SCHEMA') ?? 'planora').trim() || 'planora';
 
     const dataSource = new DataSource({
       type: 'postgres',
